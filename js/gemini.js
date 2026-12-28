@@ -268,3 +268,64 @@ ${inputInstruction}
     betterExpression: data.betterExpression || null
   };
 }
+
+/**
+ * Generate 5 fresh CEFR-leveled English practice sentences targeting Hong Kong
+ * learner pronunciation blind spots, with IPA and Cantonese translation.
+ */
+export async function generatePracticeSentences({ apiKey, model, level = 'A1', existingTexts = [] }) {
+  const avoidList = (existingTexts || [])
+    .slice(-12)
+    .map((t) => `- ${t}`)
+    .join('\n');
+
+  const prompt = `你係一位專業香港英語發音教練。請根據 CEFR 等級 **${level}**，即時創作 **5 句全新、自然、實用** 嘅英文口說練習句，重點針對香港人常見發音盲點（例如 /θ/ vs /s/、/ð/ vs /d/、/l/ vs /r/、Dark /l/、/v/ vs /w/、尾音 -t/-d/-k、長短母音 /ɪ/ vs /iː/、/ʊ/ vs /uː/、/æ/ vs /ɛ/、子音群與連讀）。
+
+請避免同以下現有句子重複：
+${avoidList || '（無）'}
+
+要求：
+1. 句子長度與難度嚴格符合 CEFR ${level}（生活、旅遊、社交或職場實用句）。
+2. ipa 請用標準 IPA 音標（前後加斜線 /.../）。
+3. zh 請用地道廣東話／繁體中文自然翻譯。
+4. focus 請簡短標示呢句重點操練邊個發音盲點（15 字內）。
+
+請回傳嚴格 JSON（唔好加任何 markdown）：
+{
+  "sentences": [
+    {
+      "text": "Fresh English sentence here.",
+      "ipa": "/frɛʃ ˈɪŋɡlɪʃ ˈsɛntəns hɪər/",
+      "zh": "地道廣東話翻譯",
+      "focus": "/θ/ vs /s/、尾音 -t"
+    }
+  ]
+}`;
+
+  const data = await callGeminiJson({
+    apiKey,
+    model,
+    parts: [{ text: prompt }],
+    temperature: 0.85
+  });
+
+  const list = Array.isArray(data.sentences) ? data.sentences : [];
+  if (!list.length) {
+    throw new Error('Gemini 未能生成練習句，請再試一次。');
+  }
+
+  const stamp = Date.now();
+  return list
+    .filter((item) => item && typeof item.text === 'string' && item.text.trim())
+    .slice(0, 5)
+    .map((item, idx) => ({
+      id: `ai-${level}-${stamp}-${idx}`,
+      level,
+      text: item.text.trim(),
+      ipa: String(item.ipa || '').trim(),
+      zh: String(item.zh || '').trim(),
+      focus: String(item.focus || 'AI 精選盲點').trim(),
+      isAi: true
+    }));
+}
+

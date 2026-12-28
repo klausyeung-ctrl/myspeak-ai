@@ -19,7 +19,7 @@ import {
 import { SupabaseSyncAdapter } from './supabaseSync.js';
 import { AudioRecorder, blobToWav16k, TTSPlayer } from './audio.js';
 import { assessPronunciationAzure } from './azure.js';
-import { getCantoneseCoaching, analyzeFallbackWithGemini, roleplayTurn } from './gemini.js';
+import { getCantoneseCoaching, analyzeFallbackWithGemini, roleplayTurn, generatePracticeSentences } from './gemini.js';
 
 // ---------- Utilities ----------
 function escapeHtml(str) {
@@ -68,6 +68,7 @@ let currentTab = 'practice';
 let currentLevel = 'A1';
 let currentIndex = 0;
 let customSentence = null;
+const aiGeneratedByLevel = { A1: [], A2: [], B1: [], B2: [], C1: [] };
 let lastPlaybackUrl = null;
 let lastAnalysis = null;
 let selectedWordIndex = null;
@@ -76,6 +77,7 @@ let speedIdx = 1;
 
 let activeCategory = 'europe';
 let activeScenarioId = 'restaurant';
+let isScenarioCompact = false;
 let chatHistory = [];
 let vocabFilter = 'active';
 let deferredInstallPrompt = null;
@@ -94,7 +96,10 @@ function showToast(msg, duration = 2600) {
 }
 
 function getCurrentSentences() {
-  return SENTENCE_BANK.filter((s) => s.level === currentLevel);
+  return [
+    ...SENTENCE_BANK.filter((s) => s.level === currentLevel),
+    ...(aiGeneratedByLevel[currentLevel] || [])
+  ];
 }
 
 function getActiveSentenceObj() {
@@ -176,7 +181,17 @@ function renderHeaderAndEngine() {
 function renderSentenceCard() {
   const s = getActiveSentenceObj();
   const list = getCurrentSentences();
-  $('sentenceLevelTag').textContent = customSentence ? '自訂句子' : `CEFR ${s.level}`;
+  const levelTag = $('sentenceLevelTag');
+  if (customSentence) {
+    levelTag.textContent = '自訂句子';
+    levelTag.className = 'badge';
+  } else if (s.isAi) {
+    levelTag.textContent = `CEFR ${s.level} · AI 新句`;
+    levelTag.className = 'badge badge-accent';
+  } else {
+    levelTag.textContent = `CEFR ${s.level}`;
+    levelTag.className = 'badge';
+  }
   $('sentenceFocusTag').textContent = s.focus ? `重點：${s.focus}` : '';
   $('sentenceCounter').textContent = customSentence ? 'Custom' : `${currentIndex + 1} / ${list.length}`;
   $('targetSentenceText').textContent = s.text;
@@ -188,6 +203,47 @@ function renderSentenceCard() {
   // Sync speed button text
   const rate = Number(state.settings.ttsRate) || 0.92;
   $('speedToggleBtn').textContent = `${rate.toFixed(2).replace(/0$/, '')}x`;
+}
+
+async function handleAiGenerateSentences() {
+  const btn = $('aiGenerateSentencesBtn');
+  const label = $('aiGenerateBtnLabel');
+  const hasGemini = Boolean(state.settings.geminiKey?.trim());
+
+  if (!hasGemini) {
+    customSentence = null;
+    currentIndex += 5;
+    renderSentenceCard();
+    showToast('已換一批內建句子！到「設定」填入 Gemini Key 即可 AI 無限生成新句。', 3200);
+    return;
+  }
+
+  btn.disabled = true;
+  if (label) label.textContent = 'AI 生成中...';
+
+  try {
+    const existing = getCurrentSentences().map((s) => s.text);
+    const newSentences = await generatePracticeSentences({
+      apiKey: state.settings.geminiKey,
+      model: state.settings.geminiModel,
+      level: currentLevel,
+      existingTexts: existing
+    });
+
+    if (!aiGeneratedByLevel[currentLevel]) aiGeneratedByLevel[currentLevel] = [];
+    const startIdx = getCurrentSentences().length;
+    aiGeneratedByLevel[currentLevel].push(...newSentences);
+    customSentence = null;
+    currentIndex = startIdx;
+    renderSentenceCard();
+    showToast(`已用 Gemini 生成 5 句全新 ${currentLevel} 練習句！`, 2800);
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'AI 生成新句失敗，請稍後再試。', 3600);
+  } finally {
+    btn.disabled = false;
+    if (label) label.textContent = '換一批／AI 生成';
+  }
 }
 
 function updateWaveform(level) {
@@ -612,6 +668,41 @@ function runDemoAnalysis() {
 }
 
 // ---------- Roleplay Tab ----------
+function setScenarioCompact(compact) {
+  isScenarioCompact = Boolean(compact);
+  $('roleplayPickerWrap')?.classList.toggle('hidden', isScenarioCompact);
+  $('roleplayCompactBar')?.classList.toggle('hidden', !isScenarioCompact);
+  $('chatPanel')?.classList.toggle('compact-mode', isScenarioCompact);
+  if (isScenarioCompact) {
+    renderCompactScenarioPills();
+  }
+}
+
+function renderCompactScenarioPills() {
+  const wrap = $('compactScenarioPills');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  ROLEPLAY_SCENARIOS.forEach((sc) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `compact-pill ${sc.id === activeScenarioId ? 'active' : ''}`;
+    btn.textContent = sc.title;
+    btn.addEventListener('click', () => {
+      activeScenarioId = sc.id;
+      activeCategory = sc.category;
+      document.querySelectorAll('#roleplayCategories .level-pill').forEach((b) => {
+        b.classList.toggle('active', b.dataset.cat === activeCategory);
+      });
+      renderScenarioList();
+      renderCompactScenarioPills();
+      initScenarioChat();
+      setScenarioCompact(true);
+    });
+    wrap.appendChild(btn);
+  });
+  wrap.querySelector('.compact-pill.active')?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+}
+
 function renderScenarioList() {
   const wrap = $('scenarioList');
   const filtered = ROLEPLAY_SCENARIOS.filter((s) => s.category === activeCategory);
@@ -628,6 +719,7 @@ function renderScenarioList() {
       activeScenarioId = sc.id;
       renderScenarioList();
       initScenarioChat();
+      setScenarioCompact(true);
     });
     wrap.appendChild(btn);
   });
@@ -652,15 +744,34 @@ function renderStarters(starters) {
   const row = $('chatStarters');
   row.innerHTML = '';
   starters.forEach((txt) => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'starter-chip';
-    chip.textContent = txt;
-    chip.addEventListener('click', () => {
+    const item = document.createElement('div');
+    item.className = 'starter-item';
+
+    const textBtn = document.createElement('button');
+    textBtn.type = 'button';
+    textBtn.className = 'starter-text-btn';
+    textBtn.textContent = txt;
+    textBtn.addEventListener('click', () => {
+      row.querySelectorAll('.starter-item').forEach((el) => el.classList.remove('selected'));
+      item.classList.add('selected');
       $('chatTextInput').value = txt;
       $('chatTextInput').focus();
     });
-    row.appendChild(chip);
+
+    const speakBtn = document.createElement('button');
+    speakBtn.type = 'button';
+    speakBtn.className = 'starter-speak-btn';
+    speakBtn.setAttribute('aria-label', '試聽建議回覆');
+    speakBtn.setAttribute('title', '試聽呢句發音');
+    speakBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+    speakBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      tts.speak(txt, { rate: Number(state.settings.ttsRate) || 0.92 });
+    });
+
+    item.appendChild(textBtn);
+    item.appendChild(speakBtn);
+    row.appendChild(item);
   });
 }
 
@@ -712,6 +823,7 @@ function setChatNote(text) {
 }
 
 async function submitRoleplayTurn({ text = '', audioBlob = null }) {
+  setScenarioCompact(true);
   const sc = getActiveScenario();
   const hasGemini = Boolean(state.settings.geminiKey?.trim());
   if (!hasGemini) {
@@ -1040,6 +1152,7 @@ function bindEvents() {
     currentIndex += 1;
     renderSentenceCard();
   });
+  $('aiGenerateSentencesBtn').addEventListener('click', handleAiGenerateSentences);
   $('playTtsBtn').addEventListener('click', () => {
     const s = getActiveSentenceObj();
     tts.speak(s.text, { rate: Number(state.settings.ttsRate) || 0.92 });
@@ -1065,6 +1178,9 @@ function bindEvents() {
       renderScenarioList();
       initScenarioChat();
     });
+  });
+  $('expandScenariosBtn').addEventListener('click', () => {
+    setScenarioCompact(false);
   });
   $('resetChatBtn').addEventListener('click', () => {
     initScenarioChat();

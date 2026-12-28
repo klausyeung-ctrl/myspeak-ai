@@ -1,4 +1,4 @@
-const CACHE_NAME = 'myspeak-ai-v2';
+const CACHE_NAME = 'myspeak-ai-v3';
 const APP_SHELL = [
   './',
   './index.html',
