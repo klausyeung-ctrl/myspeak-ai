@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>MySpeak AI — 英語口說與發音教練</title>
+  <meta name="description" content="MySpeak AI 結合 Microsoft Azure 逐字音標評分與 Gemini 地道廣東話糾音教練，支援 AI 角色扮演對話與每日打卡進度追蹤。" />
+  <meta name="theme-color" content="#0d091a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MySpeak AI" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="512x512" href="./icons/icon-512.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Ambient background glow -->
+    <div class="ambient-bg" aria-hidden="true"></div>
+
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="MySpeak AI" class="brand-logo" />
+        <div class="brand-text">
+          <h1>MySpeak AI</h1>
+          <span id="headerEngineLabel" class="engine-status">未設定 API Key</span>
+        </div>
+      </div>
+      <div class="header-stats">
+        <button id="headerStreakBtn" class="stat-pill" type="button" title="連續練習天數">
+          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4.2 3.8 6.4 5.2 9.4A6.5 6.5 0 1 1 6.2 13.8c0-2.6 1.5-4.7 3-6.6.4 1.5 1.3 2.5 2.4 2.8-.2-2.7-.2-5.4.4-8z"/></svg>
+          <span id="headerStreakVal">0</span>
+        </button>
+        <button id="headerXpBtn" class="stat-pill stat-pill-xp" type="button" title="今日 XP">
+          <span id="headerXpVal">0</span>
+          <small>XP</small>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Views -->
+    <main class="app-main">
+      <!-- TAB 1: 發音練習 -->
+      <section id="view-practice" class="tab-view active" aria-label="發音練習">
+        <!-- CEFR level pills -->
+        <div class="level-bar" role="tablist" aria-label="CEFR 難度分級">
+          <button class="level-pill active" data-level="A1" type="button">A1</button>
+          <button class="level-pill" data-level="A2" type="button">A2</button>
+          <button class="level-pill" data-level="B1" type="button">B1</button>
+          <button class="level-pill" data-level="B2" type="button">B2</button>
+          <button class="level-pill" data-level="C1" type="button">C1</button>
+          <button id="toggleCustomBtn" class="level-pill level-pill-custom" type="button">自訂</button>
+        </div>
+
+        <!-- Custom sentence drawer -->
+        <div id="customSentencePanel" class="surface-card custom-panel hidden">
+          <label for="customSentenceInput" class="field-label">輸入你想練習嘅英文句子</label>
+          <textarea id="customSentenceInput" class="text-input" rows="2" placeholder="例如：I really thought the theater was three blocks away."></textarea>
+          <div class="row-actions">
+            <button id="applyCustomBtn" class="btn btn-primary btn-sm" type="button">套用句子</button>
+            <button id="cancelCustomBtn" class="btn btn-ghost btn-sm" type="button">收起</button>
+          </div>
+        </div>
+
+        <!-- Target Sentence Card -->
+        <article class="surface-card sentence-card">
+          <div class="sentence-meta">
+            <span id="sentenceLevelTag" class="badge">CEFR A1</span>
+            <span id="sentenceFocusTag" class="focus-label">重點：/θ/ vs /s/</span>
+            <span id="sentenceCounter" class="counter-label">1 / 5</span>
+          </div>
+
+          <p id="targetSentenceText" class="sentence-en">I think this coffee is very good.</p>
+          <p id="targetSentenceIpa" class="sentence-ipa">/aɪ θɪŋk ðɪs ˈkɒfi ɪz ˈvɛri ɡʊd/</p>
+          <p id="targetSentenceZh" class="sentence-zh">我覺得呢杯咖啡好好飲。</p>
+
+          <div class="sentence-controls">
+            <button id="prevSentenceBtn" class="icon-btn" type="button" aria-label="上一句">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button id="playTtsBtn" class="btn btn-secondary" type="button">
+              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              <span>播放標準發音</span>
+            </button>
+            <button id="speedToggleBtn" class="btn btn-ghost btn-sm speed-btn" type="button" title="切換語速">0.9x</button>
+            <button id="nextSentenceBtn" class="icon-btn" type="button" aria-label="下一句">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        </article>
+
+        <!-- Recorder Action Card -->
+        <div class="surface-card recorder-card">
+          <div class="mic-stage">
+            <div id="micRing" class="mic-ring"></div>
+            <button id="recordBtn" class="mic-btn" type="button" aria-label="開始錄音">
+              <svg id="micIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              <svg id="stopIcon" class="hidden" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            </button>
+          </div>
+          <p id="recordStatusText" class="record-status">撳一下麥克風開始朗讀</p>
+
+          <div class="waveform-bars" id="waveformBars" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+
+          <div id="userPlaybackWrap" class="playback-wrap hidden">
+            <audio id="userAudioPlayer" controls preload="metadata"></audio>
+          </div>
+
+          <div class="recorder-footer">
+            <button id="demoAnalyzeBtn" class="btn btn-ghost btn-sm" type="button">
+              <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span>體驗示範分析</span>
+            </button>
+            <button id="goSettingsQuickBtn" class="btn btn-ghost btn-sm" type="button">設定 API Key</button>
+          </div>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div id="analysisLoading" class="surface-card loading-card hidden">
+          <div class="spinner"></div>
+          <div>
+            <p id="loadingTitle" class="loading-title">正在分析發音...</p>
+            <p id="loadingSub" class="loading-sub">Azure 音標評分 + Gemini 廣東話教練準備中</p>
+          </div>
+        </div>
+
+        <!-- Analysis Results -->
+        <div id="analysisResults" class="results-stack hidden">
+          <!-- Overall Score & 4 Sub-metrics -->
+          <article class="surface-card score-card">
+            <div class="score-header">
+              <div>
+                <span id="resultEngineBadge" class="badge badge-accent">Azure + Gemini 雙引擎</span>
+                <h2 class="section-title">發音評分報告</h2>
+              </div>
+              <span id="resultXpToast" class="xp-earned">+25 XP</span>
+            </div>
+
+            <div class="score-overview">
+              <div class="score-ring-wrap">
+                <svg class="score-ring" viewBox="0 0 120 120">
+                  <circle class="ring-track" cx="60" cy="60" r="50" />
+                  <circle id="overallRingCircle" class="ring-progress" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
+                </svg>
+                <div class="score-ring-text">
+                  <strong id="scoreOverallVal">0</strong>
+                  <span>綜合分</span>
+                </div>
+              </div>
+
+              <div class="metrics-grid">
+                <div class="metric-item">
+                  <div class="metric-top"><span>準確度</span><strong id="scoreAccuracyVal">0</strong></div>
+                  <div class="metric-bar"><span id="barAccuracy"></span></div>
+                </div>
+                <div class="metric-item">
+                  <div class="metric-top"><span>流利度</span><strong id="scoreFluencyVal">0</strong></div>
+                  <div class="metric-bar"><span id="barFluency"></span></div>
+                </div>
+                <div class="metric-item">
+                  <div class="metric-top"><span>完整度</span><strong id="scoreCompletenessVal">0</strong></div>
+                  <div class="metric-bar"><span id="barCompleteness"></span></div>
+                </div>
+                <div class="metric-item">
+                  <div class="metric-top"><span>語調</span><strong id="scoreProsodyVal">0</strong></div>
+                  <div class="metric-bar"><span id="barProsody"></span></div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Traffic-light Word & Phoneme Breakdown -->
+          <article class="surface-card words-card">
+            <div class="card-head-row">
+              <h2 class="section-title">逐字音標診斷</h2>
+              <div class="traffic-legend">
+                <span class="leg leg-green">80+</span>
+                <span class="leg leg-yellow">60-79</span>
+                <span class="leg leg-red">&lt;60</span>
+              </div>
+            </div>
+            <p class="helper-text">撳任何一個單字，即可展開逐個音標 IPA 得分。</p>
+            <div id="wordChipsGrid" class="word-chips"></div>
+            <div id="phonemeDetailBox" class="phoneme-detail hidden"></div>
+          </article>
+
+          <!-- Cantonese Coaching Card -->
+          <article class="surface-card coach-card">
+            <div class="card-head-row">
+              <div class="coach-title-wrap">
+                <span class="coach-avatar" aria-hidden="true">粵</span>
+                <div>
+                  <h2 class="section-title">廣東話糾音教練</h2>
+                  <p id="coachHeadline" class="coach-headline">準備就緒</p>
+                </div>
+              </div>
+            </div>
+            <p id="coachOverallText" class="coach-summary"></p>
+            <div id="coachTipsList" class="coach-tips"></div>
+            <div id="coachDrillBox" class="coach-drill hidden">
+              <span class="drill-label">即時跟讀練習</span>
+              <p id="coachDrillText"></p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAB 2: AI 情境對話 -->
+      <section id="view-roleplay" class="tab-view" aria-label="AI 角色扮演對話">
+        <!-- Category Pills -->
+        <div id="roleplayCategories" class="level-bar">
+          <button class="level-pill active" data-cat="europe" type="button">歐洲旅遊</button>
+          <button class="level-pill" data-cat="social" type="button">日常社交</button>
+          <button class="level-pill" data-cat="business" type="button">商務溝通</button>
+        </div>
+
+        <!-- Scenario Selector -->
+        <div id="scenarioList" class="scenario-grid"></div>
+
+        <!-- Active Chat Panel -->
+        <div class="surface-card chat-panel">
+          <div class="chat-header">
+            <div>
+              <h2 id="activeScenarioTitle" class="section-title">餐廳點餐</h2>
+              <p id="activeScenarioSub" class="helper-text">巴黎小酒館 Bistro 點餐與詢問推薦</p>
+            </div>
+            <button id="resetChatBtn" class="btn btn-ghost btn-sm" type="button">重開對話</button>
+          </div>
+
+          <div id="chatMessages" class="chat-messages"></div>
+
+          <!-- Starter Suggestions -->
+          <div id="chatStarters" class="starter-row"></div>
+
+          <!-- Chat Composer -->
+          <div class="chat-composer">
+            <button id="chatMicBtn" class="chat-mic-btn" type="button" aria-label="語音回覆">
+              <svg id="chatMicIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              <svg id="chatStopIcon" class="hidden" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+            </button>
+            <input id="chatTextInput" class="text-input chat-input" type="text" placeholder="用英文輸入或撳左邊講嘢..." />
+            <button id="chatSendBtn" class="btn btn-primary btn-send" type="button" aria-label="傳送">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+          <p id="chatStatusNote" class="chat-status-note hidden"></p>
+        </div>
+      </section>
+
+      <!-- TAB 3: 進度與生字庫 -->
+      <section id="view-progress" class="tab-view" aria-label="學習進度與錯題生字庫">
+        <article class="surface-card progress-hero">
+          <div class="progress-stats-row">
+            <div class="kpi-box">
+              <span class="kpi-label">連續打卡</span>
+              <strong id="progStreakVal">0 <span>日</span></strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-label">累積 XP</span>
+              <strong id="progTotalXpVal">0</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-label">練習次數</span>
+              <strong id="progCountVal">0</strong>
+            </div>
+          </div>
+
+          <div class="daily-goal-wrap">
+            <div class="metric-top">
+              <span>今日目標進度</span>
+              <strong id="progDailyGoalText">0 / 100 XP</strong>
+            </div>
+            <div class="goal-bar"><span id="progDailyGoalBar"></span></div>
+          </div>
+
+          <div id="weekCheckinStrip" class="week-strip"></div>
+        </article>
+
+        <!-- Error Word Bank -->
+        <article class="surface-card vocab-card">
+          <div class="card-head-row">
+            <h2 class="section-title">錯題生字庫</h2>
+            <div class="filter-tabs">
+              <button class="filter-chip active" data-filter="active" type="button">待加強</button>
+              <button class="filter-chip" data-filter="mastered" type="button">已掌握</button>
+            </div>
+          </div>
+          <div id="errorBankList" class="vocab-list"></div>
+        </article>
+
+        <!-- Recent Sessions -->
+        <article class="surface-card sessions-card">
+          <h2 class="section-title">最近練習紀錄</h2>
+          <div id="recentSessionsList" class="sessions-list"></div>
+        </article>
+      </section>
+
+      <!-- TAB 4: 設定與 PWA -->
+      <section id="view-settings" class="tab-view" aria-label="設定與安裝指南">
+        <!-- Engine Status Card -->
+        <article class="surface-card engine-banner">
+          <div class="card-head-row">
+            <div>
+              <span class="kpi-label">目前運行模式</span>
+              <h2 id="settingsEngineTitle" class="section-title">未設定 API Key</h2>
+            </div>
+            <span id="settingsEngineDot" class="status-dot dot-gray"></span>
+          </div>
+          <p id="settingsEngineDesc" class="helper-text">填入 Gemini Key 即可啟用單引擎降級分析；再加入 Azure Speech Key 即可解鎖精準逐字音標雙引擎。</p>
+        </article>
+
+        <!-- API Keys Card -->
+        <article class="surface-card form-card">
+          <h2 class="section-title">雙引擎 API 金鑰設定</h2>
+          <p class="helper-text">所有金鑰只會儲存於你本機瀏覽器嘅 LocalStorage，絕不會上傳至任何第三方伺服器。</p>
+
+          <div class="field-group">
+            <label class="field-label" for="geminiKeyInput">Gemini API Key（必填）</label>
+            <input id="geminiKeyInput" class="text-input mono" type="password" autocomplete="off" placeholder="AIza..." />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="geminiModelInput">Gemini 模型</label>
+            <select id="geminiModelInput" class="text-input">
+              <option value="gemini-2.5-flash">gemini-2.5-flash（推薦・快速支援音訊）</option>
+              <option value="gemini-2.0-flash">gemini-2.0-flash（穩定備援）</option>
+              <option value="gemini-2.5-pro">gemini-2.5-pro（深度分析）</option>
+            </select>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="field-group">
+            <label class="field-label" for="azureKeyInput">Azure Speech Key（選填・留空自動降級）</label>
+            <input id="azureKeyInput" class="text-input mono" type="password" autocomplete="off" placeholder="留空即只用 Gemini 單引擎分析" />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="azureRegionInput">Azure Region</label>
+            <select id="azureRegionInput" class="text-input">
+              <option value="eastasia">eastasia（香港）</option>
+              <option value="southeastasia">southeastasia（新加坡）</option>
+              <option value="japaneast">japaneast（東京）</option>
+              <option value="eastus">eastus（美東）</option>
+              <option value="westus2">westus2（美西 2）</option>
+              <option value="uksouth">uksouth（英國南部）</option>
+              <option value="westeurope">westeurope（西歐）</option>
+            </select>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="field-group">
+            <label class="field-label" for="ttsRateInput">標準發音語速：<span id="ttsRateVal">0.92x</span></label>
+            <input id="ttsRateInput" class="range-input" type="range" min="0.7" max="1.15" step="0.05" value="0.92" />
+          </div>
+
+          <div class="field-group toggle-row">
+            <label class="field-label" for="autoPlayReplyToggle">情境對話自動播放 AI 語音</label>
+            <input id="autoPlayReplyToggle" class="toggle-switch" type="checkbox" checked />
+          </div>
+
+          <button id="saveApiSettingsBtn" class="btn btn-primary btn-block" type="button">儲存設定</button>
+        </article>
+
+        <!-- Supabase Sync Interface -->
+        <article class="surface-card form-card">
+          <div class="card-head-row">
+            <h2 class="section-title">Supabase 雲端同步（預留接口）</h2>
+            <span id="supabaseStatusTag" class="badge badge-muted">LocalStorage</span>
+          </div>
+          <p class="helper-text">未來如想跨手機同步 XP 與生字庫，只需建立 <code>myspeak_progress</code> 資料表並填入以下資料。</p>
+
+          <div class="field-group">
+            <label class="field-label" for="supabaseUrlInput">Supabase Project URL</label>
+            <input id="supabaseUrlInput" class="text-input mono" type="url" placeholder="https://xxxx.supabase.co" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="supabaseKeyInput">Supabase Anon Key</label>
+            <input id="supabaseKeyInput" class="text-input mono" type="password" placeholder="eyJhbGciOi..." />
+          </div>
+          <div class="row-actions">
+            <button id="syncSupabaseBtn" class="btn btn-secondary btn-sm" type="button">立即同步</button>
+            <button id="exportJsonBtn" class="btn btn-ghost btn-sm" type="button">匯出備份</button>
+            <label class="btn btn-ghost btn-sm file-btn">
+              匯入備份
+              <input id="importJsonInput" type="file" accept="application/json" hidden />
+            </label>
+          </div>
+        </article>
+
+        <!-- PWA Install Guide -->
+        <article class="surface-card pwa-card">
+          <h2 class="section-title">安裝至手機主畫面（PWA）</h2>
+          <button id="pwaInstallBtn" class="btn btn-primary btn-block hidden" type="button">立即安裝 MySpeak AI 到主畫面</button>
+          <div class="install-steps">
+            <div class="install-box">
+              <strong>iPhone / iPad Safari</strong>
+              <p>點按底部「分享」圖示 → 選擇「加入主畫面」→ 點按右上角「新增」。</p>
+            </div>
+            <div class="install-box">
+              <strong>Android Chrome</strong>
+              <p>點按右上角選單「⋮」→ 選擇「安裝應用程式」或「加到主畫面」。</p>
+            </div>
+          </div>
+          <div class="danger-row">
+            <button id="resetProgressBtn" class="btn btn-danger-ghost btn-sm" type="button">清除學習進度與生字庫</button>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav" aria-label="主導覽列">
+      <button class="nav-item active" data-tab="practice" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+        <span>發音練習</span>
+      </button>
+      <button class="nav-item" data-tab="roleplay" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>情境對話</span>
+      </button>
+      <button class="nav-item" data-tab="progress" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>進度生字</span>
+      </button>
+      <button class="nav-item" data-tab="settings" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>設定</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
