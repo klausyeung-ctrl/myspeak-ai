@@ -940,7 +940,11 @@ function renderProgressTab() {
 function renderSettingsTab() {
   const s = state.settings;
   $('geminiKeyInput').value = s.geminiKey || '';
-  $('geminiModelInput').value = s.geminiModel || 'gemini-2.5-flash';
+  const modelSelect = $('geminiModelInput');
+  modelSelect.value = s.geminiModel || 'gemini-3.5-flash-lite';
+  if (!modelSelect.value) {
+    modelSelect.value = 'gemini-3.5-flash-lite';
+  }
   $('azureKeyInput').value = s.azureKey || '';
   $('azureRegionInput').value = s.azureRegion || 'eastasia';
   $('ttsRateInput').value = String(s.ttsRate || 0.92);

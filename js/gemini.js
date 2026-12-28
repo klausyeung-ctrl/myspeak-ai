@@ -20,12 +20,15 @@ function parseJsonSafe(rawText) {
   }
 }
 
-async function callGeminiJson({ apiKey, model = 'gemini-2.5-flash', parts, temperature = 0.45 }) {
+async function callGeminiJson({ apiKey, model = 'gemini-3.5-flash-lite', parts, temperature = 0.45 }) {
   const cleanKey = (apiKey || '').trim();
   if (!cleanKey) {
     throw new Error('尚未輸入 Gemini API Key，請先到「設定」頁面填入。');
   }
-  const cleanModel = (model || 'gemini-2.5-flash').trim();
+  const requestedModel = (model || '').trim();
+  const cleanModel = (!requestedModel || requestedModel === 'gemini-2.5-flash')
+    ? 'gemini-3.5-flash-lite'
+    : requestedModel;
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
 
   let res;

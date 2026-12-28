@@ -23,7 +23,7 @@ export function createDefaultState() {
     updatedAt: new Date().toISOString(),
     settings: {
       geminiKey: '',
-      geminiModel: 'gemini-2.5-flash',
+      geminiModel: 'gemini-3.5-flash-lite',
       azureKey: '',
       azureRegion: 'eastasia',
       ttsRate: 0.92,
@@ -50,10 +50,14 @@ export function createDefaultState() {
 function deepMergeState(raw) {
   const base = createDefaultState();
   if (!raw || typeof raw !== 'object') return base;
+  const settings = { ...base.settings, ...(raw.settings || {}) };
+  if (!settings.geminiModel || settings.geminiModel === 'gemini-2.5-flash') {
+    settings.geminiModel = 'gemini-3.5-flash-lite';
+  }
   return {
     version: 1,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt,
-    settings: { ...base.settings, ...(raw.settings || {}) },
+    settings,
     progress: {
       ...base.progress,
       ...(raw.progress || {}),
@@ -69,7 +73,12 @@ export function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createDefaultState();
-    return deepMergeState(JSON.parse(raw));
+    const parsed = JSON.parse(raw);
+    const merged = deepMergeState(parsed);
+    if (parsed?.settings?.geminiModel === 'gemini-2.5-flash') {
+      saveState(merged);
+    }
+    return merged;
   } catch (err) {
     console.warn('Failed to load state from LocalStorage:', err);
     return createDefaultState();
