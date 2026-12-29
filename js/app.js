@@ -71,6 +71,7 @@ let customSentence = null;
 const aiGeneratedByLevel = { A1: [], A2: [], B1: [], B2: [], C1: [] };
 let lastPlaybackUrl = null;
 let lastAnalysis = null;
+let lastAzureRetryContext = null;
 let selectedWordIndex = null;
 let speedOptions = [0.75, 0.92, 1.05];
 let speedIdx = 1;
@@ -85,6 +86,24 @@ let toastTimer = null;
 
 // ---------- DOM Helpers ----------
 const $ = (id) => document.getElementById(id);
+
+function isGeminiEnabled() {
+  return state.settings.geminiEnabled !== false;
+}
+
+function setGeminiEnabled(enabled, { silent = false } = {}) {
+  const nextVal = Boolean(enabled);
+  updateSettings(state, { geminiEnabled: nextVal });
+  renderHeaderAndEngine();
+  if (!silent) {
+    showToast(
+      nextVal
+        ? '已開啟 Gemini AI 教練'
+        : '已關閉 Gemini（純 Azure 模式）',
+      2400
+    );
+  }
+}
 
 function showToast(msg, duration = 2600) {
   const el = $('toast');
@@ -123,6 +142,9 @@ function switchTab(tab) {
   const navBtn = document.querySelector(`.nav-item[data-tab="${tab}"]`);
   if (view) view.classList.add('active');
   if (navBtn) navBtn.classList.add('active');
+  if (tab === 'roleplay') {
+    $('roleplayGeminiOffBanner')?.classList.toggle('hidden', isGeminiEnabled());
+  }
   if (tab === 'progress') renderProgressTab();
   if (tab === 'settings') renderSettingsTab();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -130,15 +152,39 @@ function switchTab(tab) {
 
 // ---------- Header & Status ----------
 function renderHeaderAndEngine() {
+  const geminiOn = isGeminiEnabled();
   const mode = getEngineMode(state.settings);
   const labelMap = {
     dual: 'Azure + Gemini 雙引擎',
     'gemini-only': 'Gemini 單引擎降級模式',
     'azure-only': '僅 Azure（請補 Gemini Key）',
+    'azure-pure': '純 Azure 模式（已關閉 Gemini）',
+    'gemini-disabled': '已關閉 Gemini（免 VPN）',
     none: '示範模式・未設定 Key'
   };
   const headerLabel = $('headerEngineLabel');
-  if (headerLabel) headerLabel.textContent = labelMap[mode];
+  if (headerLabel) headerLabel.textContent = labelMap[mode] || labelMap.none;
+
+  // Sync top-right header Gemini toggle pill
+  const headerToggle = $('headerGeminiToggle');
+  const headerToggleText = $('headerGeminiToggleText');
+  if (headerToggle) {
+    headerToggle.setAttribute('aria-checked', String(geminiOn));
+    headerToggle.classList.toggle('is-on', geminiOn);
+    headerToggle.classList.toggle('is-off', !geminiOn);
+  }
+  if (headerToggleText) {
+    headerToggleText.textContent = geminiOn ? 'AI 開' : 'AI 關';
+  }
+
+  // Sync settings toggle checkbox
+  const settingsToggle = $('settingsGeminiEnabledToggle');
+  if (settingsToggle) {
+    settingsToggle.checked = geminiOn;
+  }
+
+  // Sync Roleplay Gemini-off notice banner
+  $('roleplayGeminiOffBanner')?.classList.toggle('hidden', geminiOn);
 
   const todayXp = state.progress.dailyXp[getTodayStr()] || 0;
   const streak = getDisplayStreak(state);
@@ -156,6 +202,14 @@ function renderHeaderAndEngine() {
       dot.classList.add('dot-green');
       title.textContent = 'Azure + Gemini 雙引擎已就緒';
       desc.textContent = '將先以 Microsoft Azure 進行逐個音標精準打分，再交由 Gemini 以地道廣東話分析舌位與口音盲點。';
+    } else if (mode === 'azure-pure') {
+      dot.classList.add('dot-yellow');
+      title.textContent = '純 Azure 模式（已關閉 Gemini）';
+      desc.textContent = '目前完全不會呼叫 Gemini API，免 VPN 亦可順暢使用 Azure 逐字紅／黃／綠燈評分。開啟 VPN 後打開開關即可恢復 AI 教練。';
+    } else if (mode === 'gemini-disabled') {
+      dot.classList.add('dot-gray');
+      title.textContent = '已關閉 Gemini AI 教練';
+      desc.textContent = '系統目前不會呼叫 Gemini API。填入 Azure Speech Key 即可免 VPN 進行純音標評分，或開啟 Gemini 開關恢復 AI 功能。';
     } else if (mode === 'gemini-only') {
       dot.classList.add('dot-yellow');
       title.textContent = 'Gemini 單引擎降級模式';
@@ -206,6 +260,11 @@ function renderSentenceCard() {
 }
 
 async function handleAiGenerateSentences() {
+  if (!isGeminiEnabled()) {
+    showToast('此功能需要 Gemini，請先連接 VPN 並開啟 Gemini 開關', 3200);
+    return;
+  }
+
   const btn = $('aiGenerateSentencesBtn');
   const label = $('aiGenerateBtnLabel');
   const hasGemini = Boolean(state.settings.geminiKey?.trim());
@@ -227,7 +286,11 @@ async function handleAiGenerateSentences() {
       apiKey: state.settings.geminiKey,
       model: state.settings.geminiModel,
       level: currentLevel,
-      existingTexts: existing
+      existingTexts: existing,
+      onStatus: (msg) => {
+        if (label) label.textContent = '重試／切換中...';
+        showToast(msg, 2400);
+      }
     });
 
     if (!aiGeneratedByLevel[currentLevel]) aiGeneratedByLevel[currentLevel] = [];
@@ -321,6 +384,12 @@ async function runPronunciationPipeline(rawBlob) {
   const mode = getEngineMode(state.settings);
   const referenceText = getActiveSentenceObj().text;
 
+  if (mode === 'gemini-disabled') {
+    $('recordStatusText').textContent = '已關閉 Gemini（純 Azure 模式），填入 Azure Key 後即可評分。';
+    showToast('目前已關閉 Gemini，請填入 Azure Key 或開啟右上角 Gemini 開關。', 3400);
+    return;
+  }
+
   if (mode === 'none') {
     $('recordStatusText').textContent = '已錄好音！填入 API Key 即可分析，或試下示範報告。';
     return;
@@ -328,10 +397,13 @@ async function runPronunciationPipeline(rawBlob) {
 
   $('analysisLoading').classList.remove('hidden');
   $('analysisResults').classList.add('hidden');
+  lastAzureRetryContext = null;
 
   try {
     $('loadingTitle').textContent = '正在將錄音轉成 16kHz PCM WAV...';
-    $('loadingSub').textContent = '確保 Azure Speech 同 Gemini 收到最清晰音質';
+    $('loadingSub').textContent = mode === 'azure-pure'
+      ? '純 Azure 模式・準備上傳音標分析'
+      : '確保 Azure Speech 同 Gemini 收到最清晰音質';
     const { wavBlob, base64 } = await blobToWav16k(rawBlob);
 
     let result;
@@ -345,16 +417,55 @@ async function runPronunciationPipeline(rawBlob) {
         referenceText
       });
 
+      // Cache Azure result so user can retry Gemini coaching without re-recording
+      lastAzureRetryContext = { wavBase64: base64, referenceText, azureResult: azureRes };
+
       $('loadingTitle').textContent = 'Gemini 廣東話教練正在撰寫建議...';
       $('loadingSub').textContent = '結合 Azure 錯音數據同你嘅實際發音';
-      const coach = await getCantoneseCoaching({
-        apiKey: state.settings.geminiKey,
-        model: state.settings.geminiModel,
-        wavBase64: base64,
-        referenceText,
-        azureResult: azureRes
+      try {
+        const coach = await getCantoneseCoaching({
+          apiKey: state.settings.geminiKey,
+          model: state.settings.geminiModel,
+          wavBase64: base64,
+          referenceText,
+          azureResult: azureRes,
+          onStatus: (msg) => {
+            $('loadingSub').textContent = msg;
+          }
+        });
+        result = { ...azureRes, coach: { ...coach, coachState: 'ok' } };
+      } catch (coachErr) {
+        console.warn('Gemini coaching unavailable after retries, showing Azure results:', coachErr);
+        result = {
+          ...azureRes,
+          coach: {
+            headline: 'AI 教練暫時繁忙',
+            overallFeedback: 'Azure 逐字紅黃綠燈音標評分已先為你顯示。Gemini 目前高負載或連線逾時，可按下方按鈕重試廣東話建議。',
+            wordTips: [],
+            coachState: 'retry'
+          }
+        };
+      }
+    } else if (mode === 'azure-pure') {
+      $('loadingTitle').textContent = 'Azure 正在分析逐字音標...';
+      $('loadingSub').textContent = `純 Azure 模式（已關閉 Gemini）· Region: ${state.settings.azureRegion}`;
+      const azureRes = await assessPronunciationAzure({
+        key: state.settings.azureKey,
+        region: state.settings.azureRegion,
+        wavBlob,
+        referenceText
       });
-      result = { ...azureRes, coach };
+      lastAzureRetryContext = { wavBase64: base64, referenceText, azureResult: azureRes };
+      result = {
+        ...azureRes,
+        engine: 'azure-pure',
+        coach: {
+          headline: '已關閉 Gemini（純 Azure 模式）',
+          overallFeedback: '已關閉 Gemini（純 Azure 模式），開啟 VPN 後可打開右上角開關取得 AI 建議。',
+          wordTips: [],
+          coachState: 'disabled'
+        }
+      };
     } else if (mode === 'gemini-only') {
       $('loadingTitle').textContent = 'Gemini 單引擎降級分析中...';
       $('loadingSub').textContent = '未輸入 Azure Key，正由 Gemini 直接評估發音與廣東話建議';
@@ -362,10 +473,13 @@ async function runPronunciationPipeline(rawBlob) {
         apiKey: state.settings.geminiKey,
         model: state.settings.geminiModel,
         wavBase64: base64,
-        referenceText
+        referenceText,
+        onStatus: (msg) => {
+          $('loadingSub').textContent = msg;
+        }
       });
     } else {
-      // azure-only
+      // azure-only (Gemini enabled, no Gemini Key entered)
       $('loadingTitle').textContent = 'Azure 正在分析逐字音標...';
       $('loadingSub').textContent = '建議同時填入 Gemini Key 以開啟廣東話糾音教練';
       const azureRes = await assessPronunciationAzure({
@@ -374,19 +488,24 @@ async function runPronunciationPipeline(rawBlob) {
         wavBlob,
         referenceText
       });
+      lastAzureRetryContext = { wavBase64: base64, referenceText, azureResult: azureRes };
       result = {
         ...azureRes,
+        engine: 'azure-only',
         coach: {
           headline: '已完成 Azure 精準音標評分',
           overallFeedback: '逐字音標紅黃綠燈已計算好！如果想取得地道廣東話嘅舌位同嘴形指導，請到設定頁填入 Gemini API Key。',
           wordTips: [],
-          practiceDrill: referenceText
+          practiceDrill: referenceText,
+          coachState: 'no-key'
         }
       };
     }
 
     finalizeAnalysis(result, referenceText, false);
-    $('recordStatusText').textContent = '分析完成！點擊任何單字可睇音標細節。';
+    $('recordStatusText').textContent = result.coach?.coachState === 'retry'
+      ? 'Azure 評分完成！AI 教練繁忙中，可隨時點按重試。'
+      : '分析完成！點擊任何單字可睇音標細節。';
   } catch (err) {
     console.error(err);
     $('recordStatusText').textContent = '分析失敗，請再試一次或檢查設定。';
@@ -428,9 +547,16 @@ function renderAnalysisResults(result, xpEarned, isDemo) {
   if (isDemo) {
     badge.textContent = '示範分析（Azure + Gemini 效果預覽）';
     badge.className = 'badge badge-warn';
+  } else if (result.engine === 'azure-pure') {
+    badge.textContent = '純 Azure 模式（已關閉 Gemini）';
+    badge.className = 'badge badge-warn';
   } else if (result.engine === 'azure+gemini') {
-    badge.textContent = 'Azure + Gemini 雙引擎';
-    badge.className = 'badge badge-accent';
+    badge.textContent = result.coach?.coachState === 'retry'
+      ? 'Azure 評分完成（AI 繁忙中）'
+      : 'Azure + Gemini 雙引擎';
+    badge.className = result.coach?.coachState === 'retry'
+      ? 'badge badge-warn'
+      : 'badge badge-accent';
   } else if (result.engine === 'gemini-only') {
     badge.textContent = 'Gemini 單引擎降級模式';
     badge.className = 'badge badge-warn';
@@ -494,9 +620,22 @@ function renderAnalysisResults(result, xpEarned, isDemo) {
   }
 
   // Cantonese Coach Card
-  const coach = result.coach || {};
+  renderCoachCard(result.coach || {});
+}
+
+function renderCoachCard(coach = {}) {
+  const coachState = coach.coachState || 'ok';
   $('coachHeadline').textContent = coach.headline || '已完成分析';
   $('coachOverallText').textContent = coach.overallFeedback || '';
+
+  const retryWrap = $('coachRetryWrap');
+  const retryBtn = $('retryCoachBtn');
+  if (retryWrap && retryBtn) {
+    const showRetry = coachState === 'retry';
+    retryWrap.classList.toggle('hidden', !showRetry);
+    retryBtn.disabled = false;
+    retryBtn.textContent = 'AI 教練繁忙中，點此重試';
+  }
 
   const tipsWrap = $('coachTipsList');
   tipsWrap.innerHTML = '';
@@ -519,6 +658,8 @@ function renderAnalysisResults(result, xpEarned, isDemo) {
       });
       tipsWrap.appendChild(card);
     });
+  } else if (coachState === 'retry' || coachState === 'disabled' || coachState === 'no-key') {
+    // Keep the card clean without showing "great pronunciation" placeholder when coaching wasn't run
   } else {
     tipsWrap.innerHTML = '<div class="empty-state">今次發音好穩陣，暫時無明顯錯音盲點！繼續保持。</div>';
   }
@@ -528,6 +669,65 @@ function renderAnalysisResults(result, xpEarned, isDemo) {
     $('coachDrillBox').classList.remove('hidden');
   } else {
     $('coachDrillBox').classList.add('hidden');
+  }
+}
+
+async function handleRetryCoach() {
+  if (!isGeminiEnabled()) {
+    showToast('此功能需要 Gemini，請先連接 VPN 並開啟 Gemini 開關', 3200);
+    return;
+  }
+  if (!state.settings.geminiKey?.trim()) {
+    showToast('尚未填入 Gemini API Key，請先到「設定」頁面填入。', 3200);
+    return;
+  }
+  if (!lastAzureRetryContext) {
+    showToast('暫無可重試嘅錄音數據，請重新朗讀一次。', 2800);
+    return;
+  }
+
+  const retryBtn = $('retryCoachBtn');
+  retryBtn.disabled = true;
+  retryBtn.textContent = '正在連線 AI 教練...';
+
+  try {
+    const coach = await getCantoneseCoaching({
+      apiKey: state.settings.geminiKey,
+      model: state.settings.geminiModel,
+      wavBase64: lastAzureRetryContext.wavBase64,
+      referenceText: lastAzureRetryContext.referenceText,
+      azureResult: lastAzureRetryContext.azureResult,
+      onStatus: (msg) => {
+        retryBtn.textContent = msg;
+      }
+    });
+
+    const nextCoach = { ...coach, coachState: 'ok' };
+    if (lastAnalysis) {
+      lastAnalysis.coach = nextCoach;
+    }
+
+    const tipsMap = {};
+    for (const t of nextCoach.wordTips || []) {
+      if (t.word) {
+        tipsMap[t.word.toLowerCase().replace(/[^a-z0-9']/g, '')] = t.mouthTip || t.issue || '';
+      }
+    }
+    upsertErrorWords(state, lastAzureRetryContext.azureResult.words || [], lastAzureRetryContext.referenceText, tipsMap);
+
+    const badge = $('resultEngineBadge');
+    if (badge) {
+      badge.textContent = 'Azure + Gemini 雙引擎';
+      badge.className = 'badge badge-accent';
+    }
+    renderCoachCard(nextCoach);
+    $('recordStatusText').textContent = '廣東話糾音建議已更新！';
+    showToast('已成功取得廣東話糾音建議！', 2600);
+  } catch (err) {
+    console.warn('Retry coaching failed:', err);
+    retryBtn.disabled = false;
+    retryBtn.textContent = 'AI 教練繁忙中，點此重試';
+    showToast(err.message || 'AI 教練仍然繁忙，請稍後再試。', 3600);
   }
 }
 
@@ -823,6 +1023,11 @@ function setChatNote(text) {
 }
 
 async function submitRoleplayTurn({ text = '', audioBlob = null }) {
+  if (!isGeminiEnabled()) {
+    showToast('此功能需要 Gemini，請先連接 VPN 並開啟 Gemini 開關', 3200);
+    return;
+  }
+
   setScenarioCompact(true);
   const sc = getActiveScenario();
   const hasGemini = Boolean(state.settings.geminiKey?.trim());
@@ -865,7 +1070,8 @@ async function submitRoleplayTurn({ text = '', audioBlob = null }) {
       scenario: sc,
       history: chatHistory,
       userAudioBase64: wavBase64,
-      userText: text
+      userText: text,
+      onStatus: (msg) => setChatNote(msg)
     });
 
     chatHistory.push({
@@ -901,6 +1107,10 @@ async function submitRoleplayTurn({ text = '', audioBlob = null }) {
 }
 
 async function toggleChatMic() {
+  if (!chatRecorder.isRecording && !isGeminiEnabled()) {
+    showToast('此功能需要 Gemini，請先連接 VPN 並開啟 Gemini 開關', 3200);
+    return;
+  }
   if (chatRecorder.isRecording) {
     try {
       const { blob, durationMs } = await chatRecorder.stop();
@@ -1051,6 +1261,7 @@ function renderProgressTab() {
 // ---------- Settings Tab ----------
 function renderSettingsTab() {
   const s = state.settings;
+  $('settingsGeminiEnabledToggle').checked = isGeminiEnabled();
   $('geminiKeyInput').value = s.geminiKey || '';
   const modelSelect = $('geminiModelInput');
   modelSelect.value = s.geminiModel || 'gemini-3.5-flash-lite';
@@ -1069,6 +1280,7 @@ function renderSettingsTab() {
 
 function handleSaveSettings() {
   updateSettings(state, {
+    geminiEnabled: $('settingsGeminiEnabledToggle').checked,
     geminiKey: $('geminiKeyInput').value.trim(),
     geminiModel: $('geminiModelInput').value,
     azureKey: $('azureKeyInput').value.trim(),
@@ -1093,6 +1305,13 @@ function bindEvents() {
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
+  $('headerGeminiToggle').addEventListener('click', () => {
+    setGeminiEnabled(!isGeminiEnabled());
+  });
+  $('settingsGeminiEnabledToggle').addEventListener('change', (e) => {
+    setGeminiEnabled(e.target.checked);
+  });
+  $('retryCoachBtn').addEventListener('click', handleRetryCoach);
   $('headerStreakBtn').addEventListener('click', () => switchTab('progress'));
   $('headerXpBtn').addEventListener('click', () => switchTab('progress'));
   $('goSettingsQuickBtn').addEventListener('click', () => switchTab('settings'));

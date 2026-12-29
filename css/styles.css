@@ -158,19 +158,64 @@ code {
 .header-stats {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
+}
+
+.gemini-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.gemini-toggle-pill .toggle-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.gemini-toggle-pill.is-on {
+  color: #ede9fe;
+  background: rgba(139, 92, 246, 0.24);
+  border-color: rgba(196, 181, 253, 0.4);
+}
+
+.gemini-toggle-pill.is-on .toggle-dot {
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+}
+
+.gemini-toggle-pill.is-off {
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(148, 163, 184, 0.26);
+}
+
+.gemini-toggle-pill:active {
+  transform: scale(0.94);
 }
 
 .stat-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 10px;
+  padding: 5px 9px;
   border-radius: 999px;
   background: var(--surface-soft);
   border: 1px solid var(--border);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--yellow);
   transition: transform 0.15s ease, background 0.15s ease;
@@ -910,6 +955,45 @@ code {
   font-size: 0.9rem;
   line-height: 1.62;
   color: #ede9fe;
+}
+
+.coach-retry-wrap {
+  margin-top: 12px;
+}
+
+.coach-retry-btn {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(251, 191, 36, 0.14);
+  color: #fef3c7;
+}
+
+.coach-retry-btn:hover {
+  background: rgba(251, 191, 36, 0.22);
+}
+
+.soft-notice-banner {
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  line-height: 1.45;
+}
+
+.field-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.toggle-label-col {
+  flex: 1;
+  min-width: 0;
+  padding-right: 12px;
 }
 
 .coach-tips {

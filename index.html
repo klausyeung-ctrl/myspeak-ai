@@ -35,6 +35,10 @@
         </div>
       </div>
       <div class="header-stats">
+        <button id="headerGeminiToggle" class="gemini-toggle-pill is-on" type="button" role="switch" aria-checked="true" title="一鍵啟用／關閉 Gemini AI 教練">
+          <span class="toggle-dot" aria-hidden="true"></span>
+          <span id="headerGeminiToggleText">AI</span>
+        </button>
         <button id="headerStreakBtn" class="stat-pill" type="button" title="連續練習天數">
           <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.5 4.2 3.8 6.4 5.2 9.4A6.5 6.5 0 1 1 6.2 13.8c0-2.6 1.5-4.7 3-6.6.4 1.5 1.3 2.5 2.4 2.8-.2-2.7-.2-5.4.4-8z"/></svg>
           <span id="headerStreakVal">0</span>
@@ -212,6 +216,9 @@
               </div>
             </div>
             <p id="coachOverallText" class="coach-summary"></p>
+            <div id="coachRetryWrap" class="coach-retry-wrap hidden">
+              <button id="retryCoachBtn" class="btn btn-secondary btn-block coach-retry-btn" type="button">AI 教練繁忙中，點此重試</button>
+            </div>
             <div id="coachTipsList" class="coach-tips"></div>
             <div id="coachDrillBox" class="coach-drill hidden">
               <span class="drill-label">即時跟讀練習</span>
@@ -250,6 +257,10 @@
               <p id="activeScenarioSub" class="helper-text">巴黎小酒館 Bistro 點餐與詢問推薦</p>
             </div>
             <button id="resetChatBtn" class="btn btn-ghost btn-sm" type="button">重開對話</button>
+          </div>
+
+          <div id="roleplayGeminiOffBanner" class="soft-notice-banner hidden">
+            此功能需要 Gemini，請先連接 VPN 並開啟 Gemini 開關
           </div>
 
           <div id="chatMessages" class="chat-messages"></div>
@@ -338,6 +349,16 @@
         <article class="surface-card form-card">
           <h2 class="section-title">雙引擎 API 金鑰設定</h2>
           <p class="helper-text">所有金鑰只會儲存於你本機瀏覽器嘅 LocalStorage，絕不會上傳至任何第三方伺服器。</p>
+
+          <div class="field-group toggle-row">
+            <div class="toggle-label-col">
+              <label class="field-label" for="settingsGeminiEnabledToggle">啟用 Gemini AI 教練</label>
+              <span class="field-hint">關閉後切換為純 Azure 音標模式，免 VPN 亦可流暢使用</span>
+            </div>
+            <input id="settingsGeminiEnabledToggle" class="toggle-switch" type="checkbox" checked />
+          </div>
+
+          <div class="divider"></div>
 
           <div class="field-group">
             <label class="field-label" for="geminiKeyInput">Gemini API Key（必填）</label>

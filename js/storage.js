@@ -22,6 +22,7 @@ export function createDefaultState() {
     version: 1,
     updatedAt: new Date().toISOString(),
     settings: {
+      geminiEnabled: true,
       geminiKey: '',
       geminiModel: 'gemini-3.5-flash-lite',
       azureKey: '',
@@ -51,6 +52,9 @@ function deepMergeState(raw) {
   const base = createDefaultState();
   if (!raw || typeof raw !== 'object') return base;
   const settings = { ...base.settings, ...(raw.settings || {}) };
+  if (typeof settings.geminiEnabled !== 'boolean') {
+    settings.geminiEnabled = true;
+  }
   if (!settings.geminiModel || settings.geminiModel === 'gemini-2.5-flash') {
     settings.geminiModel = 'gemini-3.5-flash-lite';
   }
@@ -101,8 +105,12 @@ export function updateSettings(state, partialSettings) {
 }
 
 export function getEngineMode(settings) {
+  const enabled = settings.geminiEnabled !== false;
   const hasGemini = Boolean(settings.geminiKey?.trim());
   const hasAzure = Boolean(settings.azureKey?.trim() && settings.azureRegion?.trim());
+  if (!enabled) {
+    return hasAzure ? 'azure-pure' : 'gemini-disabled';
+  }
   if (hasAzure && hasGemini) return 'dual';
   if (hasGemini) return 'gemini-only';
   if (hasAzure) return 'azure-only';

@@ -20,59 +20,119 @@ function parseJsonSafe(rawText) {
   }
 }
 
-async function callGeminiJson({ apiKey, model = 'gemini-3.5-flash-lite', parts, temperature = 0.45 }) {
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash-lite',
+  'gemini-2.0-flash'
+];
+const MAX_RETRIES_PER_MODEL = 2;
+const RETRY_DELAY_MS = 2000;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function buildModelChain(model) {
+  const requestedModel = (model || '').trim();
+  const primary = (!requestedModel || requestedModel === 'gemini-2.5-flash')
+    ? 'gemini-3.5-flash-lite'
+    : requestedModel;
+  const seen = new Set();
+  const chain = [];
+  for (const m of [primary, ...GEMINI_FALLBACK_MODELS]) {
+    if (m && !seen.has(m)) {
+      seen.add(m);
+      chain.push(m);
+    }
+  }
+  return chain;
+}
+
+async function callGeminiJson({ apiKey, model = 'gemini-3.5-flash-lite', parts, temperature = 0.45, onStatus }) {
   const cleanKey = (apiKey || '').trim();
   if (!cleanKey) {
     throw new Error('尚未輸入 Gemini API Key，請先到「設定」頁面填入。');
   }
-  const requestedModel = (model || '').trim();
-  const cleanModel = (!requestedModel || requestedModel === 'gemini-2.5-flash')
-    ? 'gemini-3.5-flash-lite'
-    : requestedModel;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
 
-  let res;
-  try {
-    res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: {
-          temperature,
-          responseMimeType: 'application/json'
+  const modelChain = buildModelChain(model);
+  let lastError = null;
+
+  for (let mIdx = 0; mIdx < modelChain.length; mIdx += 1) {
+    const activeModel = modelChain[mIdx];
+    const nextModel = modelChain[mIdx + 1] || null;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(activeModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+
+    for (let attempt = 0; attempt <= MAX_RETRIES_PER_MODEL; attempt += 1) {
+      let res;
+      try {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts }],
+            generationConfig: {
+              temperature,
+              responseMimeType: 'application/json'
+            }
+          })
+        });
+      } catch {
+        lastError = new Error('無法連線至 Gemini API，請檢查網絡連線。');
+        break; // Move on to next model or fail
+      }
+
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(`Gemini API 金鑰或請求無效（${res.status}）：${body?.error?.message || '請檢查 API Key'}`);
+      }
+
+      if (res.status === 503 || res.status === 429) {
+        const body = await res.json().catch(() => ({}));
+        const detail = body?.error?.message || (res.status === 503 ? '伺服器高負載' : '請求過於頻密');
+        lastError = new Error(`Gemini 暫時繁忙（${res.status}）：${detail}`);
+        if (attempt < MAX_RETRIES_PER_MODEL) {
+          onStatus?.(`Gemini 繁忙（${res.status}），2 秒後自動重試（第 ${attempt + 1}/${MAX_RETRIES_PER_MODEL} 次）...`);
+          await sleep(RETRY_DELAY_MS);
+          continue;
         }
-      })
-    });
-  } catch {
-    throw new Error('無法連線至 Gemini API，請檢查網絡連線。');
+        // Exhausted retries on this model -> seamlessly switch to next fallback model
+        if (nextModel) {
+          onStatus?.(`模型 ${activeModel} 持續繁忙，正在切換至備用模型 ${nextModel}...`);
+        }
+        break;
+      }
+
+      if (res.status === 404) {
+        const body = await res.json().catch(() => ({}));
+        lastError = new Error(`模型 ${activeModel} 無法使用（404）：${body?.error?.message || 'Not Found'}`);
+        if (nextModel) {
+          onStatus?.(`正在切換至備用模型 ${nextModel}...`);
+        }
+        break;
+      }
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(`Gemini API 錯誤（${res.status}）：${body?.error?.message || '未知錯誤'}`);
+      }
+
+      const data = await res.json();
+      const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+      if (!text) {
+        throw new Error('Gemini 未能回傳分析內容，請再試一次。');
+      }
+      return parseJsonSafe(text);
+    }
   }
 
-  if (res.status === 400 || res.status === 401 || res.status === 403) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(`Gemini API 金鑰或請求無效（${res.status}）：${body?.error?.message || '請檢查 API Key'}`);
-  }
-  if (res.status === 429) {
-    throw new Error('Gemini API 已超出免費配額或請求過於頻密，請稍後再試。');
-  }
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(`Gemini API 錯誤（${res.status}）：${body?.error?.message || '未知錯誤'}`);
-  }
-
-  const data = await res.json();
-  const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-  if (!text) {
-    throw new Error('Gemini 未能回傳分析內容，請再試一次。');
-  }
-  return parseJsonSafe(text);
+  throw lastError || new Error('Gemini 暫時繁忙，請稍後再試。');
 }
 
 /**
  * Dual-engine mode: Azure provides exact phoneme scores, Gemini listens to the
  * audio + reads Azure's error report to give authentic Hong Kong Cantonese coaching.
  */
-export async function getCantoneseCoaching({ apiKey, model, wavBase64, referenceText, azureResult }) {
+export async function getCantoneseCoaching({ apiKey, model, wavBase64, referenceText, azureResult, onStatus }) {
   const weakSummary = azureResult.weakPhonemes.length
     ? azureResult.weakPhonemes
         .map((w) => `- ${w.word} (${w.score}分, 類型:${w.errorType}) ${w.phonemes.join(', ')}`)
@@ -112,14 +172,14 @@ ${weakSummary}
     parts.push({ inlineData: { mimeType: 'audio/wav', data: wavBase64 } });
   }
 
-  return callGeminiJson({ apiKey, model, parts, temperature: 0.4 });
+  return callGeminiJson({ apiKey, model, parts, temperature: 0.4, onStatus });
 }
 
 /**
  * Fallback / degraded mode: Gemini directly analyzes the user's audio and
  * produces both traffic-light word/phoneme scores and Cantonese coaching.
  */
-export async function analyzeFallbackWithGemini({ apiKey, model, wavBase64, referenceText }) {
+export async function analyzeFallbackWithGemini({ apiKey, model, wavBase64, referenceText, onStatus }) {
   const prompt = `你係一位結合語音評分同廣東話教學嘅香港英語發音教練。使用者目前未輸入 Azure Speech Key，請你單靠聆聽呢段錄音，對照目標英文句子做嚴格而客觀嘅發音評估，並用地道廣東話（繁體中文＋自然粵語口語）教佢點樣改善舌位、嘴形同香港人常見口音盲點。
 
 目標句子： "${referenceText}"
@@ -169,7 +229,7 @@ export async function analyzeFallbackWithGemini({ apiKey, model, wavBase64, refe
     { inlineData: { mimeType: 'audio/wav', data: wavBase64 } }
   ];
 
-  const data = await callGeminiJson({ apiKey, model, parts, temperature: 0.35 });
+  const data = await callGeminiJson({ apiKey, model, parts, temperature: 0.35, onStatus });
 
   const clamp = (v) => Math.max(0, Math.min(100, Math.round(Number(v ?? 0))));
   const s = data.scores || {};
@@ -220,7 +280,7 @@ export async function analyzeFallbackWithGemini({ apiKey, model, wavBase64, refe
  * AI Roleplay turn handler: accepts voice (wavBase64) or typed text,
  * returns natural reply, Traditional Chinese translation, and a more native phrasing tip.
  */
-export async function roleplayTurn({ apiKey, model, scenario, history, userAudioBase64, userText }) {
+export async function roleplayTurn({ apiKey, model, scenario, history, userAudioBase64, userText, onStatus }) {
   const recentHistory = (history || [])
     .slice(-8)
     .map((m) => `${m.role === 'user' ? 'Learner' : 'AI'}: ${m.text}`)
@@ -260,7 +320,7 @@ ${inputInstruction}
     parts.push({ inlineData: { mimeType: 'audio/wav', data: userAudioBase64 } });
   }
 
-  const data = await callGeminiJson({ apiKey, model, parts, temperature: 0.65 });
+  const data = await callGeminiJson({ apiKey, model, parts, temperature: 0.65, onStatus });
   return {
     userTranscript: data.userTranscript || userText || '(語音內容)',
     aiReply: data.aiReply || 'That sounds great! Could you tell me a little more?',
@@ -273,7 +333,7 @@ ${inputInstruction}
  * Generate 5 fresh CEFR-leveled English practice sentences targeting Hong Kong
  * learner pronunciation blind spots, with IPA and Cantonese translation.
  */
-export async function generatePracticeSentences({ apiKey, model, level = 'A1', existingTexts = [] }) {
+export async function generatePracticeSentences({ apiKey, model, level = 'A1', existingTexts = [], onStatus }) {
   const avoidList = (existingTexts || [])
     .slice(-12)
     .map((t) => `- ${t}`)
@@ -306,7 +366,8 @@ ${avoidList || '（無）'}
     apiKey,
     model,
     parts: [{ text: prompt }],
-    temperature: 0.85
+    temperature: 0.85,
+    onStatus
   });
 
   const list = Array.isArray(data.sentences) ? data.sentences : [];
